@@ -16,11 +16,12 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from typing import Any
 
 from google.adk import Context, Event
 from google.adk.events import EventActions
-from google.adk.models import Gemini, LlmRequest
+from google.adk.models import Gemini, LlmRequest, LlmResponse
 from google.adk.workflow import DEFAULT_ROUTE, FunctionNode
 from google.genai import types
 
@@ -51,14 +52,17 @@ class _DefaultThinkingGemini(Gemini):
 
     default_thinking_level: types.ThinkingLevel = DEFAULT_THINKING_LEVEL
 
-    async def _preprocess_request(self, llm_request: LlmRequest) -> None:
-        await super()._preprocess_request(llm_request)
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse]:
         if llm_request.config is None:
             llm_request.config = types.GenerateContentConfig()
         if llm_request.config.thinking_config is None:
             llm_request.config.thinking_config = types.ThinkingConfig(
                 thinking_level=self.default_thinking_level
             )
+        async for response in super().generate_content_async(llm_request, stream=stream):
+            yield response
 
 
 def gemini_model(
@@ -108,12 +112,8 @@ fetch_workcation_metrics_step = FunctionNode(
 
 def build_cost_plan(ctx: Context, node_input: dict[str, Any]) -> tuple[dict[str, Any], int, int]:
     """並列リサーチ結果を集約し、確定合計金額と承認上限額を返す."""
-    metrics = (
-        node_input.get("fetch_workcation_metrics")
-        or node_input.get("fetch_workcation_metrics_node")
-        or {}
-    )
-    candidate = node_input.get("search_agent") or node_input.get("fake_search_agent") or {}
+    metrics = node_input.get("fetch_workcation_metrics") or {}
+    candidate = node_input.get("search_agent") or {}
     # 泊数・クラス・部屋は intake の TripRequest を優先 (search_agent の出力は便名等の補足のみ)
     trip = {**candidate, **(metrics.get("trip_request") or {})}
 
@@ -128,7 +128,9 @@ def build_cost_plan(ctx: Context, node_input: dict[str, Any]) -> tuple[dict[str,
         flight_class=flight_class,
         room_type=room_type,
     )
-    total_jpy = int(cost_breakdown.get("total_jpy", 0))
+    if cost_breakdown.get("status") != "ok":
+        raise ValueError(f"旅程料金の計算に失敗: {cost_breakdown.get('message', '')}")
+    total_jpy = int(cost_breakdown["total_jpy"])
     # 承認は旅程ごと。過去の承認で引き上げた上限は引き継がず、既定上限で判定
     approved_limit = DEFAULT_APPROVED_LIMIT_JPY
     merged_plan = {
@@ -149,8 +151,12 @@ def apply_approval_decision(ctx: Context, node_input: ApprovalDecision | dict[st
     plan = dict(ctx.state.get("calculated_cost") or {})
     requested_total = int(plan.get("total_jpy", 0))
     new_limit = int(decision.get("approved_limit_jpy") or 0)
-    # 承認者の上限額が合計金額に満たない場合は、上限を書き換えず未承認として扱う
-    is_approved = bool(decision.get("approved", False)) and new_limit >= requested_total
+    # 見積もり金額が存在し、承認上限額が合計金額以上の場合のみ承認として扱う
+    is_approved = (
+        bool(decision.get("approved", False))
+        and requested_total > 0
+        and new_limit >= requested_total
+    )
 
     updated_limit = new_limit if is_approved else DEFAULT_APPROVED_LIMIT_JPY
     updated_plan = {

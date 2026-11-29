@@ -198,3 +198,54 @@ def test_grade_check_normalizes_whitespace() -> None:
     )
     assert res is not None
     assert res["violation_type"] == "GRADE_POLICY_VIOLATION"
+
+
+def test_malformed_numeric_arguments_and_state_fail_closed() -> None:
+    # 数値でない引数・bool・破損した state で例外送出せず UNVERIFIABLE_REQUEST で遮断することを検証
+    tool = _as_tool(_StubTool(name="reserve_itinerary"))
+    base: dict[str, Any] = {
+        "city": "sapporo",
+        "nights": 2,
+        "flight_class": "economy",
+        "room_type": "standard",
+        "total_jpy": 59000,
+    }
+    for bad_args in (
+        {"nights": None},
+        {"nights": "2泊"},
+        {"nights": True},
+        {"nights": 2.5},
+        {"total_jpy": None},
+        {"total_jpy": "59,000"},
+        {"total_jpy": False},
+    ):
+        res = enforce_booking_guardrail(
+            tool=tool,
+            args={**base, **bad_args},
+            tool_context=_as_ctx(_StubToolContext(state={})),
+        )
+        assert res is not None, bad_args
+        assert res["status"] == "BLOCKED"
+        assert res["violation_type"] == "UNVERIFIABLE_REQUEST"
+
+    for bad_state in (
+        {"approved_limit_jpy": None},
+        {"approved_limit_jpy": "invalid"},
+        {"approved_limit_jpy": True},
+    ):
+        res = enforce_booking_guardrail(
+            tool=tool,
+            args=base,
+            tool_context=_as_ctx(_StubToolContext(state=bad_state)),
+        )
+        assert res is not None, bad_state
+        assert res["status"] == "BLOCKED"
+        assert res["violation_type"] == "UNVERIFIABLE_REQUEST"
+
+    # 整数値の float (2.0 / 59000.0) や空白付き role は正常処理されることを検証
+    allowed = enforce_booking_guardrail(
+        tool=tool,
+        args={**base, "nights": 2.0, "total_jpy": 59000.0, "room_type": "suite"},
+        tool_context=_as_ctx(_StubToolContext(state={"user_role": " executive "})),
+    )
+    assert allowed is None

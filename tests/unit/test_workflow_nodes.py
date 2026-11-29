@@ -16,13 +16,14 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
 from google.adk import Context
 from google.adk.events import Event
-from google.adk.models import Gemini, LlmRequest
+from google.adk.models import Gemini, LlmRequest, LlmResponse
 from google.adk.workflow import DEFAULT_ROUTE
 from google.genai import types
 from step2_workflow_agent.agent import (
@@ -161,20 +162,50 @@ def test_approval_below_trip_total_is_not_silently_raised() -> None:
     assert event.actions.state_delta["approved_limit_jpy"] == 150000
 
 
+def test_approval_rejected_when_calculated_cost_missing() -> None:
+    # calculated_cost が欠落している場合、0円扱いで誤承認されないことを検証
+    for limit in (0, 250000):
+        event = apply_approval_decision(
+            _as_ctx(_FakeContext(state={})),
+            ApprovalDecision(approved=True, approved_limit_jpy=limit),
+        )
+        assert event.actions.route == DEFAULT_ROUTE
+        assert event.actions.state_delta["approved_limit_jpy"] == 150000
+
+
+def test_calculate_and_route_raises_on_uncalculable_trip() -> None:
+    # 料金計算できない旅程は 0 円で auto_book せず ValueError を送出することを検証
+    joined_input = {
+        "fetch_workcation_metrics": {
+            "status": "error",
+            "trip_request": {"city": "atlantis", "nights": 2},
+        },
+        "search_agent": {"city": "atlantis", "nights": 2},
+    }
+    with pytest.raises(ValueError, match="Unsupported destination city"):
+        calculate_and_route(_as_ctx(_FakeContext(state={})), joined_input)
+
+
 async def test_gemini_model_applies_default_low_thinking_level(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # thinking_config 未指定のリクエストに対して既定の LOW が補完されることを検証
-    async def _noop_preprocess(self: Gemini, llm_request: LlmRequest) -> None:
-        return None
+    # 公開 API generate_content_async 経由で既定の LOW が補完され、明示指定は上書きしないことを検証
+    captured: list[types.ThinkingLevel | None] = []
 
-    monkeypatch.setattr(Gemini, "_preprocess_request", _noop_preprocess)
+    async def _fake_generate(
+        self: Gemini, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse]:
+        tc = llm_request.config.thinking_config if llm_request.config else None
+        captured.append(tc.thinking_level if tc else None)
+        yield LlmResponse()
+
+    monkeypatch.setattr(Gemini, "generate_content_async", _fake_generate)
     model = gemini_model("gemini-4-hydrogen")
+    assert "_preprocess_request" not in type(model).__dict__
+
     req_empty = LlmRequest(model="gemini-4-hydrogen")
-    await model._preprocess_request(req_empty)
-    assert req_empty.config is not None
-    assert req_empty.config.thinking_config is not None
-    assert req_empty.config.thinking_config.thinking_level == types.ThinkingLevel.LOW
+    _ = [r async for r in model.generate_content_async(req_empty)]
+    assert captured[-1] == types.ThinkingLevel.LOW
 
     req_explicit = LlmRequest(
         model="gemini-4-hydrogen",
@@ -182,7 +213,5 @@ async def test_gemini_model_applies_default_low_thinking_level(
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MEDIUM)
         ),
     )
-    await model._preprocess_request(req_explicit)
-    assert req_explicit.config is not None
-    assert req_explicit.config.thinking_config is not None
-    assert req_explicit.config.thinking_config.thinking_level == types.ThinkingLevel.MEDIUM
+    _ = [r async for r in model.generate_content_async(req_explicit)]
+    assert captured[-1] == types.ThinkingLevel.MEDIUM

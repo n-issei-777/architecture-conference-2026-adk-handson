@@ -38,6 +38,8 @@ def get_city_workcation_info(city: str, nights: int = 2) -> dict[str, Any]:
     if metrics.get("status") != "ok":
         return metrics
     cost = calculate_itinerary_cost(city=city, nights=nights)
+    if cost.get("status") != "ok":
+        return cost
     return {
         "city": metrics["city"],
         "display_name": metrics["display_name"],

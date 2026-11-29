@@ -102,17 +102,3 @@ class ApprovalDecision(BaseModel):
         default="",
         description="上長からの承認・却下コメント",
     )
-
-
-class BookingResult(BaseModel):
-    """最終的な予約実行結果."""
-
-    status: Literal["CONFIRMED", "BLOCKED", "NEEDS_REPLAN"] = Field(description="最終ステータス")
-    reservation_id: str = Field(default="", description="予約確定時の予約番号")
-    city: str = Field(description="行き先都市コード")
-    nights: int = Field(description="宿泊数 (泊)")
-    flight_class: str = Field(default="economy", description="予約した航空機クラス")
-    room_type: str = Field(default="standard", description="予約した客室グレード")
-    total_jpy: int = Field(description="合計金額 (円)")
-    wifi_mbps: int = Field(default=100, description="Wi-Fi 通信速度 (Mbps)")
-    summary: str = Field(default="", description="ユーザー向けの日本語完了サマリー")

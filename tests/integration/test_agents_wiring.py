@@ -24,7 +24,7 @@ from google.adk.apps import App, ResumabilityConfig
 from google.adk.models import Gemini
 from google.adk.runners import InMemoryRunner
 from google.adk.tools.mcp_tool import McpToolset
-from google.adk.workflow import DEFAULT_ROUTE
+from google.adk.workflow import DEFAULT_ROUTE, FunctionNode
 from google.genai import types
 from step0_minimal_agent.agent import get_city_workcation_info
 from step0_minimal_agent.agent import root_agent as step0_root_agent
@@ -34,7 +34,7 @@ from step2_workflow_agent.agent import (
     apply_approval_decision,
     booking_agent,
     calculate_and_route,
-    fetch_workcation_metrics_node,
+    fetch_workcation_metrics_step,
     intake_agent,
     join_research,
     manager_approval_task,
@@ -60,6 +60,9 @@ def test_step0_step1_and_step2_agents_construct_with_japanese_prompts_and_mcp() 
     _assert_gemini_with_retry(step0_root_agent, "gemini-4-hydrogen")
     assert "ワーケーション" in str(step0_root_agent.instruction)
     assert get_city_workcation_info("札幌")["city"] == "sapporo"
+    invalid_nights_res = get_city_workcation_info("札幌", nights=0)
+    assert invalid_nights_res["status"] == "error"
+    assert invalid_nights_res["error_type"] == "INVALID_NIGHTS"
 
     assert isinstance(step1_root_agent, LlmAgent)
     _assert_gemini_with_retry(step1_root_agent, "gemini-3.8-flash")
@@ -118,12 +121,13 @@ async def test_workflow_deterministic_auto_book_and_approval_via_runner() -> Non
             "total_jpy": node_input.get("total_jpy"),
         }
 
+    fake_search_step = FunctionNode(func=fake_search_agent, name="search_agent")
     test_workflow = Workflow(
         name="deterministic_workflow_test",
         edges=[
             ("START", fake_intake),
-            (fake_intake, (fetch_workcation_metrics_node, fake_search_agent)),
-            ((fetch_workcation_metrics_node, fake_search_agent), join_research),
+            (fake_intake, (fetch_workcation_metrics_step, fake_search_step)),
+            ((fetch_workcation_metrics_step, fake_search_step), join_research),
             (join_research, calculate_and_route),
             (
                 calculate_and_route,
