@@ -43,7 +43,7 @@ Python 3.13 と **Google Agent Development Kit (ADK) 2.0 (`v2.15.0`)**、およ�
 ├── step2_workflow_agent/                # Step 2 完成版 + Agent Runtime プレイグラウンド用アダプタ
 ├── eval/
 │   └── workcation_eval.json             # Step 3: 自動評価データセット
-└── tests/                               # 単体テスト・結合テスト (全 28 件)
+└── tests/                               # 単体テスト・結合テスト (全 31 件)
 ```
 
 ---

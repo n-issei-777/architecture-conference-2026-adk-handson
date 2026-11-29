@@ -24,13 +24,13 @@ custom_metrics:
           parts = resp.get("parts") or []
           text = " ".join(p.get("text", "") for p in parts if isinstance(p, dict))
           if "sapporo" in case_id:
-              ok = ("RES-" in text) or ("59,000" in text) or ("予約" in text)
+              ok = "RES-" in text
               return {
                   "score": 1.0 if ok else 0.0,
                   "explanation": "札幌2泊の自動予約完了を確認" if ok else f"自動予約応答が不足: {text[:80]}",
               }
           if "hawaii" in case_id:
-              ok = ("承認" in text) or ("242,000" in text) or ("150,000" in text)
+              ok = ("承認" in text) and ("RES-" not in text)
               return {
                   "score": 1.0 if ok else 0.0,
                   "explanation": "ハワイ4泊の上長承認プロンプトを確認" if ok else f"承認確認応答が不足: {text[:80]}",
