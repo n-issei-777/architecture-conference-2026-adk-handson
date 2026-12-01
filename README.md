@@ -4,14 +4,17 @@
 
 本リポジトリは、Architecture Conference 2026 ワークショップ **「Agent Development Kit（ADK）2.0 と Google Cloud で学ぶ！AI エージェント開発」** のハンズオン教材です。
 
+- **公開スライド（Speaker Deck）**: [Agent Development Kit（ADK）2.0 と Google Cloud で学ぶ！AI エージェント開発](https://speakerdeck.com/googlecloudjapan/share-architecture-conference-2026-agent-development-kit-adk-2-0-to-google-cloud-de-manabu-ai-ejento-kaihatsu)
+- **ハンズオン手順書（GitHub Pages）**: [ADK 2.0 & Google Cloud ハンズオン手順書](https://n-issei-777.github.io/architecture-conference-2026-adk-handson/)
+  - ハンズオンの進め方は上記 GitHub Pages の手順書を参照してください（手順書内に記載の Qwiklabs は Architecture Conference 2026 参加者向けの当日限定環境のため、後日実施される場合はご自身の Google Cloud 環境で実行してください）。
+- **システム詳細設計**: [doc/design.md](doc/design.md)
+
 Python 3.13 と **Google Agent Development Kit (ADK) 2.0 (`v2.15.0`)**、および **`google-agents-cli` (`v1.15.0`)** を用い、以下の 4 ステップで本番グレードの AI エージェント開発を段階的に体験します。
 
 1. **Step 0 (`step0_minimal_agent`)**: 約 30 行の最小構成のエージェントで `Agent`・`SessionService`・`Runner` の基本構造を学ぶ
 2. **Step 1 (`step1_basic_agent`)**: 本物の `McpToolset`（stdio 接続）と `SkillToolset` を連携し、プロンプト防御（ベストエフォート）に加えて `before_tool_callback` による決定論的な多層防御（サーバー側金額再計算検証）を配線する
 3. **Step 2 (`step2_starter` / `step2_workflow_agent`)**: Cloud Shell Editor で並列調査・0-LLM 確定金額分岐・日本語対話による上長承認タスク（`mode="task"` + `Session.state` 更新）を備えた ADK 2.0 `Workflow` を構築する
 4. **Step 3 (`eval/` & `Dockerfile`)**: `agents-cli deploy` で Agent Runtime へデプロイして Google Cloud コンソールの **プレイグラウンド（Playground）** 画面からクラウド上のエージェントと対話する
-
-システムアーキテクチャの詳細設計やシーケンス図は [doc/design.md](doc/design.md) を参照してください。
 
 ---
 
@@ -66,7 +69,9 @@ uv run pytest -v
 
 ---
 
-## 3. 各ステップの実行コマンド
+## 3. 各ステップの実行コマンド（クイックリファレンス）
+
+詳細なスクリーンショット付きの手順は [ハンズオン手順書（GitHub Pages）](https://n-issei-777.github.io/architecture-conference-2026-adk-handson/) を参照してください。
 
 ### Step 0 & Step 1 & Step 2: ADK Web UI の起動
 ```bash
@@ -94,54 +99,3 @@ uv run agents-cli deploy \
   --service-name "workcation-concierge-workflow"
 ```
 デプロイ完了後、Google Cloud コンソール上部の検索バーで **`Deployments`** を検索し、対象リソースの **「プレイグラウンド」タブ** からクラウド上のエージェントと直接会話できます。
-
----
-
-## 4. 発展: MCP サーバーを Cloud Run へ分離展開する (`StreamableHTTP`)
-
-本編のハンズオンではゼロ設定で動作するローカル `stdio` 接続を使用していますが、`mcp_server.py` と `mcp_client.py` は本番向けの **リモート `StreamableHTTP` 接続** にも対応しています。
-
-```bash
-# 1. MCP サーバーを Cloud Run へ単体起動 (PORT 指定で自動的に streamable-http 起動)
-MCP_TRANSPORT=streamable-http PORT=8080 uv run python -m workcation_concierge.mcp_server
-
-# 2. 接続先 URL を環境変数に設定すると McpToolset が自動的に StreamableHTTP へ切替
-export MCP_SERVER_URL="https://<your-cloud-run-service>.a.run.app/mcp"
-```
-
-本番運用では Cloud Run に `--no-allow-unauthenticated` で展開し、Agent Runtime のサービスアカウントへ `roles/run.invoker` を付与して ID Token 認証で接続します。
-
----
-
-## 5. Bonus（持ち帰りレシピ）: `agy` ＋ `agents-cli` で同等の ADK 2.0 Workflow を一括構築する
-
-本編のハンズオン完了後、ご自身の業務テーマで ADK 2.0 エージェントをゼロから立ち上げる際は、以下の 3 ステップで **Antigravity（`agy`）** に公式 ADK スキル群を導入してからプロンプトレシピを渡してください。
-
-1. **コーディングエージェントの準備**: お手元の開発環境へ Antigravity（`agy`）（または Gemini CLI 等の対応コーディングエージェント）をインストールしてログインします（`gcloud auth application-default login`・`uv`・Node.js `npx` が使える状態にしておきます）。
-2. **公式 ADK スキルの導入**: 対象ディレクトリで `uv run agents-cli setup` を実行すると、導入済みの `agy` 等が自動検出され、公式 ADK スキル群が自動設定されます（プロジェクト単位で入れる場合は `--workspace` を付与）。
-3. **`agy` を起動して ADC 認証を選び、プロンプトレシピを投入**: 初回起動時の認証選択画面で **Vertex AI（ADC / Application Default Credentials）** を選択したうえで、下のプロンプトレシピを貼り付けます。
-
-```bash
-uv run agents-cli setup
-agy
-```
-
-```text
-Google ADK 2.0 (v2.15+) と agents-cli を使い、以下の要件を満たす本番運用を見据えた AI エージェントを Python 3.13 + uv で一括構築してください。
-
-【業務テーマ】
-- 社内旅費規定を守りながら出張・ワーケーションを調査・見積もり・予約するコンシェルジュ（ご自身の業務テーマに書き換え可）
-
-【アーキテクチャ要件】
-1. 認証・モデル: Vertex AI ADC（GOOGLE_CLOUD_LOCATION=global）を使用。Step 0 と Step 2 は gemini-4-hydrogen、Step 1 はプロンプト防御の突破を再現しやすい軽量モデル gemini-3.8-flash を使用。
-2. ツール連携: 外部予約 API は MCP サーバー（stdio / StreamableHTTP 切替対応）を McpToolset で接続。
-3. 多層防御ガードレイル: 予約実行ツールの直前に before_tool_callback を設定し、料金を再計算したうえで規定違反・予算超過をコードで決定論的にブロックする（再計算できない引数は fail-closed で遮断）。
-4. ADK 2.0 ハイブリッド Workflow:
-   - intake_agent (mode="task", output_schema=TripRequest) で不足条件を日本語対話で収集
-   - Python FunctionNode（通信環境取得）と search_agent (mode="single_turn") を並列実行し JoinNode で合流
-   - 0-LLM Python 関数 calculate_and_route で合計金額を算出し、15 万円以下なら auto_book、超過なら needs_approval へ分岐
-   - 超過時は manager_approval_task (mode="task", output_schema=ApprovalDecision) で自然言語の上長承認を受け、承認時のみ Session.state["approved_limit_jpy"] を更新して予約へ進む（却下時は DEFAULT_ROUTE で再計画案内）
-5. 品質担保・デプロイ準備:
-   - ガードレイル（過少申告ブロック含む）と Workflow 分岐の pytest 単体・結合テストを作成し、ruff / ty / pytest 全通過を確認
-   - eval/ データセット、agents-cli-manifest.yaml、Dockerfile を整備し、agents-cli eval run と agents-cli deploy --deployment-target agent_runtime でそのまま本番展開できる状態にする
-```
